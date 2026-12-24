@@ -18,6 +18,13 @@ Two things are missing on macOS:
 2. **The switch.** The BIOS describes the block's power switch as an ACPI "power resource" (`D3C`). macOS doesn't use it here.
 
 ## How it works
+- **Apple's own USB driver does the work.** It already has a low-power mode; the patch lets it use that mode.
+- **No kernel extension.** Nothing is added to macOS itself.
+- **The BIOS's own ACPI methods, where possible.** The Type-C block is switched off and on with the BIOS's power switch (`D3C`), and the original sleep and wake methods still run.
+- **One missing piece added: `_GPE`.** The Type-C USB controller has a wake signal, but no `_GPE` object to tell Apple's driver which one it is.
+
+Only one step has no ready-made method in the BIOS: the off/on wipes the ports' plug-in detection, so the patch saves those settings and writes them back to the controller itself.
+
 | Part | What it does |
 |---|---|
 | `SSDT-TCSSIdle`, part 1 | adds `_GPE`, so the driver uses its low-power mode |
@@ -27,22 +34,24 @@ Two things are missing on macOS:
 The off/on takes less than 0.1 s. It happens once after startup and once after each computer sleep. If a USB device is plugged in, it waits until the device is unplugged. Why one off/on is enough isn't known.
 
 ## Results
-CWWK P6, N150, macOS Tahoe 26.7.2, 60 Hz HDMI monitor. CPU package power at idle, six 30-second readings each:
+CWWK P6, N150, macOS Tahoe 26.7.2, 60 Hz HDMI monitor. CPU package power at idle and the share of time in PC8, the deepest idle state this system reaches. "With" is the average of two runs, each with six 30-second readings per column:
 
-| | Without, average | With, best | With, average |
+| | Display on, average | Display off, best | Display off, average |
 |---|---|---|---|
-| Display on | 0.83 W | **0.32 W** | **0.37 W** |
-| Display off | 0.77 W | **0.19 W** | **0.32 W** |
+| Without | 0.83 W, PC8 ~81 % | 0.67 W, PC8 ~94 % | 0.77 W, PC8 ~91 % |
+| **With TCSSIdle** | **0.36 W**, PC8 ~81 % | **0.19 W**, PC8 ~94 % | **0.33 W**, PC8 ~91 % |
 
-"With" is one run, after the display had been turned off and on since startup. One of its display-on readings was a short 0.53 W spike; without it, the average is 0.34 W.
+- PC8 is about the same with and without, so PC8 alone doesn't show this problem.
+- Both runs were done after the display had been turned off and on since startup, without the wireless keyboard's receiver. The receiver adds about 0.08 W with the display on.
+- With the display off, the average depends on background work: quiet readings were about 0.20 W, and readings with some CPU activity 0.41-0.63 W. That is why the two averages differ (0.32 and 0.35 W).
+
+How this was measured: [N150 build guide, power consumption](https://github.com/wl-danshari/n150-hackintosh/blob/main/docs/4-power.md).
 
 | Check | Result |
 |---|---|
 | Computer sleep and wake | 2 sleeps without errors. 8 more with the same patch code and Apple's Ice Lake driver |
-| USB 3 right after a restart | 5 Gb/s |
-| USB 3 after a computer sleep | 5 Gb/s |
-
-The USB 3 checks used one of the two ports. The other port passed with the Ice Lake driver.
+| USB 3 right after a restart | 5 Gb/s (one port checked) |
+| USB 3 after a computer sleep | 5 Gb/s on both ports |
 
 ## Known limits
 - **A USB 3 stick left in keeps waking the computer.** It goes to sleep, wakes after about 4 seconds, and repeats. macOS then says the stick wasn't ejected properly. This was seen in earlier tests with both of Apple's drivers. It isn't tested with this exact version. Eject and unplug USB 3 devices before the computer sleeps.
@@ -104,3 +113,6 @@ All but the last row used Apple's Ice Lake driver (`AppleIntelICLUSBXHCI`, made 
 | **Same off/on, general driver, no kext (this version)** | **yes** | **works** |
 
 The general driver has the same low-power mode, and it also needs `_GPE`. So the kext wasn't needed.
+
+## Licence
+[BSD 3-Clause](LICENSE.txt)
