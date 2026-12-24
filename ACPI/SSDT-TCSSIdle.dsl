@@ -1,19 +1,22 @@
 /*
- * EXPERIMENT, step 6b. Load only one of: SSDT-TXHC-D3C, -CYCLE, -RTD3, -REARM, -REARM2.
- * Same as SSDT-TXHC-REARM, except for step 3 below: how long the block stays off.
- * Needs: TCSSNative.kext, SSDT-TXHC-GPE, and two renames: TXHC _PS0 -> XPS0, _PS3 -> XPS3.
+ * TCSSIdle: lets the Type-C subsystem of an Intel N150 go idle under macOS.
+ * Needs two renames in config.plist: TXHC _PS0 -> XPS0 and _PS3 -> XPS3 (see README.md).
  *
- * What it does, in plain words. When Apple's driver puts the USB controller to sleep:
+ * Part 1: _GPE. Apple's USB driver turns on its low-power mode only if the controller has this
+ * object: the number of its wake signal. This BIOS doesn't have one. 0x6D is the signal the BIOS
+ * itself gives the controller in _PRW. macOS only; Linux doesn't see it.
+ *
+ * Part 2: _PS3 and _PS0. When Apple's driver puts the USB controller to sleep:
  *   1. wake it briefly and look at the ports; if something is plugged in, change nothing
  *   2. remember which ports have "wake me when something is plugged in" switched on
  *   3. switch the Type-C block off, wait until its manager (the IOM) answers "off", give it 10 ms
- *      more, and switch it on again (this is what saves the power). No answer: 1 second, as before
+ *      more, and switch it on again (this is what saves the power). No answer: about 1 second
  *   4. switch those wake settings back on, because the off/on wiped them
  *   5. put the controller back to sleep
  * Once per boot and once after each computer sleep is enough. Apple's driver restores all its other
  * settings by itself when it wakes the controller.
  */
-DefinitionBlock ("", "SSDT", 2, "N150", "TXHCREA2", 0x00000001)
+DefinitionBlock ("", "SSDT", 2, "N150", "TCSSIDLE", 0x00000001)
 {
     External (\_SB.PC00.D3C._ON, MethodObj)         // BIOS: Type-C block on
     External (\_SB.PC00.D3C._OFF, MethodObj)        // BIOS: Type-C block off
@@ -24,7 +27,15 @@ DefinitionBlock ("", "SSDT", 2, "N150", "TXHCREA2", 0x00000001)
     External (\_SB.PC00.TXHC.XPS0, MethodObj)       // original _PS0
     External (\_SB.PC00.TXHC.XPS3, MethodObj)       // original _PS3
 
-    Scope (\_SB.PC00.TXHC)
+    If (_OSI ("Darwin"))                            // Part 1
+    {
+        Scope (\_SB.PC00.TXHC)
+        {
+            Name (_GPE, 0x6D)
+        }
+    }
+
+    Scope (\_SB.PC00.TXHC)                          // Part 2
     {
         Name (CYCN, One)                            // 1 = the off/on cycle is still needed
 
